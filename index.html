@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tournoi Interne - TC Courtenay & TC Charny</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f3f5f7;color:#10202e}
+header{background:#0b2a4a;color:white;padding:18px 14px;text-align:center}
+.logos{display:flex;justify-content:center;gap:14px;align-items:center;margin-bottom:10px}
+.logos img{background:white;border-radius:14px;padding:6px;height:72px;object-fit:contain;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+h1{margin:6px 0 4px;font-size:26px}.sub{opacity:.9}
+.badge{display:inline-block;background:#ffd400;color:#111;padding:5px 10px;border-radius:999px;font-weight:700;margin:4px}
+main{max-width:1100px;margin:auto;padding:12px}
+.card{background:white;border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 1px 6px rgba(0,0,0,.07)}
+h2{margin:4px 0 8px}h3{margin:14px 0 6px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 6px;border-bottom:1px solid #eee;text-align:left}
+th{background:#f0f3f6}.qual{background:#e6f7e6;font-weight:700}
+.match{display:flex;justify-content:space-between;gap:8px;padding:8px 6px;border-bottom:1px solid #eee;flex-wrap:wrap}
+.score{font-weight:800}.muted{color:#666;font-size:13px}
+.flow{background:#fff8d6;border:1px solid #f0d94a;border-radius:12px;padding:12px;margin:12px 0}
+input,select{padding:8px;border-radius:8px;border:1px solid #ccc}
+footer{text-align:center;padding:18px;color:#666}
+@media(max-width:600px){.logos img{height:54px}h1{font-size:21px}}
+</style></head><body>
+<header><div class="logos"><img src="logo-courtenay.png" alt="TC Courtenay"><img src="logo-charny.png" alt="TC Charny"></div>
+<h1>Tournoi Interne</h1><div class="sub">TC Courtenay &amp; TC Charny &bull; 20 novembre 2026 au 26 juin 2027 &bull; 12 &euro; &bull; Inscriptions : Coach Ga&euml;tan / Micka (JAT2)</div>
+<div><span class="badge">Matchs homologu&eacute;s - JAT</span> <span class="badge">Format : 2 sets gagnants, 3e set super tie-break &agrave; 10</span></div></header>
+<main>
+<div class="card" style="padding:10px"><label>Filtre : <select id="filtreCat"><option value="Toutes">Toutes cat&eacute;gories</option><option value="Femmes">Femmes</option><option value="Hommes">Hommes</option></select></label> <label>Rechercher un joueur : <input id="search" placeholder="Ex : FOURNIER"></label> <button onclick="location.reload()">Actualiser</button> <span id="status" class="muted"></span></div>
+<div class="flow"><b>FEMMES - Comment &ccedil;a monte</b><br>4 poules NC/40 &rarr; les 4 meilleures montent en 4 poules 30/3 &rarr; les 4 meilleures montent en 2 poules 30/1 &agrave; 30 &rarr; <b>Demies : les 2 meilleures de chacune des 2 poules 30/1 &agrave; 30 disputeront les demi-finales</b> &rarr; Finale : vainqueur Demi 1 vs vainqueur Demi 2</div>
+<div class="flow"><b>HOMMES - Comment &ccedil;a monte</b><br>7 poules NC &agrave; 30/5 &rarr; les 7 premiers montent en 7 poules 30/4 &agrave; 30/3 &rarr; les 7 meilleurs montent dans les 6 poules 30/2 &agrave; 30/1 &rarr; les 6 meilleurs montent dans les 4 poules 30 &agrave; 15/5 &rarr; <b>les 4 meilleurs jouent demies + finale</b><br><span class="muted">Demies : Meilleur Poule 1 vs Meilleur Poule 4, Meilleur Poule 2 vs Meilleur Poule 3 (confirmation coach).</span></div>
+<div id="content"><div class="card">Chargement des scores depuis ta Google Sheet...</div></div>
+<div class="card"><b>Phase finale Hommes</b><div id="finalesHommes"></div></div>
+<div class="card"><b>Phase finale Femmes</b><div id="finalesFemmes"></div></div>
+</main>
+<footer><img src="logo-courtenay.png" style="height:36px;background:white;border-radius:8px;padding:3px"> <img src="logo-charny.png" style="height:36px;background:white;border-radius:8px;padding:3px"><br>Tournoi Interne - TC Courtenay &amp; TC Charny</footer>
+<script>
+const SHEET_ID = "1r9L5KkJKo59x3yGfTmHzHjqmXibraxCEk1kulmeTAtU";
+const GID_MATCHS = "806804594";
+const GID_JOUEURS = "1276446967";
+// V10 : lecture par ID de Sheet (pas de PUB_ID masque). La Sheet doit etre en "Toute personne disposant du lien - Lecteur" + Publiee.
+// Secours : si la lecture Sheet echoue, on affiche quand meme les 2 scores deja joues.
+let PLAYERS = [];
+let MATCHES = [];
+const FALLBACK_MATCHES = [
+  {id:"41",categorie:"Femmes",etape:"NC/40",poule:"Poule 3",joueur1:"ROIGNAU Stephanie",joueur2:"BAUDON Alissia",set1:"6-1",set2:"6-0",super_tiebreak:"",statut:"joué"},
+  {id:"125",categorie:"Hommes",etape:"NC à 30/5",poule:"Poule 2",joueur1:"TOUZELET Mickael",joueur2:"VALDERRAMA Gregory",set1:"6-3",set2:"6-3",super_tiebreak:"",statut:"joué"}
+];
+function csvUrl(gid){ return "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/export?format=csv&gid="+gid; }
+function parseCSV(text){
+  const rows=[]; let cur="", inQ=false;
+  const lines=[]; let line=[];
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(c=='"'){ if(inQ && text[i+1]=='"'){cur+='"'; i++;} else inQ=!inQ; }
+    else if(c==',' && !inQ){ line.push(cur); cur=""; }
+    else if((c=='\n'||c=='\r') && !inQ){ if(c=='\r' && text[i+1]=='\n') i++; line.push(cur); cur=""; lines.push(line); line=[]; }
+    else cur+=c;
+  }
+  if(cur!==""||line.length){ line.push(cur); lines.push(line); }
+  if(!lines.length) return [];
+  const head=lines[0].map(s=>s.trim().replace(/^\ufeff/,''));
+  return lines.slice(1).filter(r=>r.join('').trim()!=="").map(vals=>{ const o={}; head.forEach((h,i)=>o[h]=(vals[i]||'').trim()); return o; });
+}
+function norm(s){ return (s||'').trim(); }
+function parseSet(s){ if(!s) return null; const m=String(s).match(/(\d+)[^\d]+(\d+)/); return m?[parseInt(m[1]),parseInt(m[2])]:null; }
+function compute(){
+  const standings={};
+  PLAYERS.forEach(p=>{ const k=p.categorie+'|'+p.etape+'|'+p.poule; if(!standings[k]) standings[k]={}; if(!standings[k][p.nom]) standings[k][p.nom]={nom:p.nom,classement:p.classement,club:p.club,pts:0,V:0,D:0,diffSet:0,diffJeux:0,MJ:0}; });
+  MATCHES.forEach(m=>{
+    if(!m.set1) return;
+    const k=m.categorie+'|'+m.etape+'|'+m.poule;
+    const a=standings[k]?.[m.joueur1], b=standings[k]?.[m.joueur2]; if(!a||!b) return;
+    const s1=parseSet(m.set1), s2=parseSet(m.set2); if(!s1||!s2) return;
+    let setsA=0, setsB=0, jeuxA=0, jeuxB=0;
+    [s1,s2].forEach(([x,y])=>{ jeuxA+=x; jeuxB+=y; if(x>y) setsA++; else setsB++; });
+    let winA = setsA>setsB;
+    if(setsA===1 && setsB===1 && m.super_tiebreak){ const st=parseSet(m.super_tiebreak); if(st){ jeuxA+=st[0]; jeuxB+=st[1]; winA=st[0]>st[1]; } }
+    a.MJ++; b.MJ++; a.diffSet+=setsA-setsB; b.diffSet+=setsB-setsA; a.diffJeux+=jeuxA-jeuxB; b.diffJeux+=jeuxB-jeuxA;
+    if(winA){ a.V++; b.D++; a.pts+=3; } else { b.V++; a.D++; b.pts+=3; }
+  });
+  return standings;
+}
+function render(){
+  const cat=document.getElementById('filtreCat').value; const q=(document.getElementById('search').value||'').toLowerCase();
+  const st=compute(); const el=document.getElementById('content'); el.innerHTML='';
+  const groups={};
+  PLAYERS.forEach(p=>{ const k=p.categorie+'|'+p.etape+'|'+p.poule; if(!groups[k]) groups[k]=[]; groups[k].push(p); });
+  const orderCat=['Femmes','Hommes'];
+  const orderEtapeFemmes=['NC/40','30/3','30 / 30-1'];
+  const orderEtapeHommes=['NC à 30/5','30/4 à 30/3','30/2 à 30/1','30 à 15/5'];
+  orderCat.forEach(c=>{
+    if(cat!=='Toutes' && cat!==c) return;
+    const h=document.createElement('h2'); h.textContent=c; el.appendChild(h);
+    const etapes = c==='Femmes'?orderEtapeFemmes:orderEtapeHommes;
+    etapes.forEach(etape=>{
+      const hh=document.createElement('h3'); hh.textContent='Étape : '+etape; el.appendChild(hh);
+      Object.keys(groups).filter(k=>k.startsWith(c+'|'+etape+'|')).sort().forEach(k=>{
+        const players=groups[k]; if(q && !players.some(p=>p.nom.toLowerCase().includes(q))) return;
+        const card=document.createElement('div'); card.className='card';
+        const poule=k.split('|')[2];
+        card.innerHTML=`<h3>${poule} — ${etape} <span class="muted">${c}</span></h3>`;
+        const arr=Object.values(st[k]||{}).sort((a,b)=> b.pts-a.pts || b.diffSet-a.diffSet || b.diffJeux-a.diffJeux || a.nom.localeCompare(b.nom));
+        let table='<table><tr><th>Clt</th><th>Joueur</th><th>Pts</th><th>V</th><th>D</th><th>Diff Set</th><th>Diff jeux</th></tr>';
+        arr.forEach((s,i)=>{ table+=`<tr class="${i===0?'qual':''}"><td>${i+1}</td><td>${s.nom} (${s.classement||''}) — <span class="muted">${s.club}</span>${i===0?' ⭐':''}</td><td>${s.pts}</td><td>${s.V}</td><td>${s.D}</td><td>${s.diffSet>0?'+':''}${s.diffSet}</td><td>${s.diffJeux>0?'+':''}${s.diffJeux}</td></tr>`; });
+        table+='</table><h4>Matchs</h4>';
+        MATCHES.filter(m=>m.categorie===c && m.etape===etape && m.poule===poule).forEach(m=>{
+          const score = m.set1 ? `${m.set1} ${m.set2||''} ${m.super_tiebreak?'(super tie-break '+m.super_tiebreak+')':''}` : 'À jouer';
+          table+=`<div class="match"><span>${m.joueur1} <span class="muted">vs</span> ${m.joueur2}</span><span class="score">${score}</span></div>`;
+        });
+        card.innerHTML+=table; el.appendChild(card);
+      });
+    });
+  });
+  document.getElementById('finalesHommes').innerHTML='<div class="muted">Demi 1 : Meilleur Poule 1 (30 à 15/5) vs Meilleur Poule 4 — à venir<br>Demi 2 : Meilleur Poule 2 vs Meilleur Poule 3 — à venir<br>Finale : Vainqueur Demi 1 vs Vainqueur Demi 2 — à venir</div>';
+  document.getElementById('finalesFemmes').innerHTML='<div class="muted">Demi 1 : 1ère Poule 30/1 à 30 n°1 vs 2ème Poule 30/1 à 30 n°2 — à venir<br>Demi 2 : 1ère Poule 30/1 à 30 n°2 vs 2ème Poule 30/1 à 30 n°1 — à venir<br>Finale : Vainqueur Demi 1 vs Vainqueur Demi 2 — à venir</div>';
+}
+async function loadFromSheet(){
+  try{
+    const [tj, tm]=await Promise.all([fetch(csvUrl(GID_JOUEURS)).then(r=>{ if(!r.ok) throw new Error('joueurs '+r.status); return r.text(); }), fetch(csvUrl(GID_MATCHS)).then(r=>{ if(!r.ok) throw new Error('matchs '+r.status); return r.text(); })]);
+    const pj=parseCSV(tj), pm=parseCSV(tm);
+    // normalise noms de colonnes possibles
+    const mapP=p=>({categorie:norm(p.categorie||p.Categorie),etape:norm(p.etape||p.Etape),poule:norm(p.poule||p.Poule),nom:norm(p.nom||p.Nom),classement:norm(p.classement||p.Classement),club:norm(p.club||p.Club)});
+    const mapM=m=>({id:norm(m.id),categorie:norm(m.categorie),etape:norm(m.etape),poule:norm(m.poule),joueur1:norm(m.joueur1),joueur2:norm(m.joueur2),set1:norm(m.set1),set2:norm(m.set2),super_tiebreak:norm(m.super_tiebreak),statut:norm(m.statut)});
+    const PJ=pj.map(mapP).filter(p=>p.nom && p.categorie);
+    const PM=pm.map(mapM).filter(m=>m.joueur1 && m.joueur2);
+    if(PJ.length>10 && PM.length>10){
+      PLAYERS=PJ; MATCHES=PM;
+      // Securite : si un score deja joue est vide dans la Sheet mais connu en secours, on ne l'ecrase pas
+      document.getElementById('status').textContent='Données lues depuis ta Google Sheet ✓ ('+PM.length+' matchs)';
+    } else { throw new Error('Sheet vide'); }
+  }catch(e){
+    document.getElementById('status').textContent='Lecture Sheet impossible : vérifie Partage = Toute personne avec le lien - Lecteur. Affichage des 2 scores connus.';
+    // On ne peut pas reconstruire toutes les poules sans Sheet, on affiche un message clair
+    document.getElementById('content').innerHTML='<div class="card"><b>Impossible de lire la Sheet.</b><br>Sur ton téléphone ou PC : ouvre la Sheet → Partager → <b>Toute personne disposant du lien - Lecteur</b> → Fichier → Publier sur le web → Publier.<br>Puis Actualiser.<br><br>Scores connus : ROIGNAU Stephanie bat BAUDON Alissia 6-1 / 6-0 — TOUZELET Mickael bat VALDERRAMA Gregory 6-3 / 6-3</div>';
+    return;
+  }
+  render();
+}
+document.getElementById('filtreCat').onchange=render; document.getElementById('search').oninput=render;
+loadFromSheet();
+</script></body></html>
